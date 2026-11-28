@@ -890,23 +890,24 @@ function effA(k){const b=val("a-"+k);return d.ibuf&&d.ibuf[k]?stp(b,1):b}
 const PD_PRONT=2;
 
 /* cálculo puro do teste (sem efeitos colaterais): serve para a rolagem e para refazer depois de um ajuste */
-function calc(res,pv,rb,bonus){
+function calc(res,pv,rb,bonus,ex){
   const V=r=>r[2]*(r[3]?2:1);                 // valor do dado: a face de cima, dobrada se caiu no círculo 2x (Foco)
-  const two=res.length>1,a=two?V(res[0]):0,b=two?V(res[1]):0,p=pv?V(res[2]):0;
+  /* ex: o último dado é o 1d4 extra do Ímpeto (Executor); só soma no total, não entra no crítico nem no pavor */
+  const ne=ex?1:0,nb=res.length-ne,ri=nb-1,two=nb>1,a=two?V(res[0]):0,b=two?V(res[1]):0,p=pv?V(res[2]):0;
   const gone=[pv&&!bonus&&a<=p,pv&&!bonus&&b<=p];
-  const total=(gone[0]?0:a)+(gone[1]?0:b)+(bonus?p:0)+(rb?V(res[res.length-1]):0);
+  const total=(two?(gone[0]?0:a)+(gone[1]?0:b)+(bonus?p:0)+(rb?V(res[ri]):0):V(res[0]))+(ex?V(res[res.length-1]):0);
   const pos=two&&a===b&&a>=6&&!gone[0],neg=two&&((a===1&&b===1)||(gone[0]&&gone[1]));
-  const rows=res.map((r,i)=>{const[n,f]=r;return{l:n+" · d"+f+(r[3]?" ×2":"")+(pv&&i===2&&bonus?" (bônus)":"")+(rb&&i===res.length-1?" (relação)":""),v:String(V(r)),c:[gone[i]?"x":"",r[3]?"x2":"",pv&&i===2?"pv":"",rb&&i===res.length-1?"rl":""].filter(Boolean).join(" ")}});
+  const rows=res.map((r,i)=>{const[n,f]=r;return{l:n+" · d"+f+(r[3]?" ×2":"")+(pv&&i===2&&bonus?" (bônus)":"")+(rb&&i===ri?" (relação)":""),v:String(V(r)),c:[gone[i]?"x":"",r[3]?"x2":"",pv&&i===2?"pv":"",rb&&i===ri?"rl":""].filter(Boolean).join(" ")}});
   let crit=null;
-  if(two){
+  if(two||ex){
     const c=pos?"ok":neg?"bad":"";
     rows.push({l:"Valor do teste",v:String(total),c});
     if(pos||neg)crit={t:pos?"Crítico!":"Falha crítica!",c};
   }
-  return{rows,crit,value:two?total:V(res[0]),neg};
+  return{rows,crit,value:(two||ex)?total:V(res[0]),neg};
 }
 function summary(res,pv,rb){
-  const bonus=pv&&emb,c=calc(res,pv,rb,bonus),notes=rollBuff.slice();rollBuff=[];
+  const bonus=pv&&emb,c=calc(res,pv,rb,bonus,!!(LR&&LR.ex)),notes=rollBuff.slice();rollBuff=[];
   if(pv){
     emb=false;
     if(res[2][2]===1){d.pavorOn=false;notes.push("O pavor terminou (o dado de pavor tirou 1).")}
@@ -963,7 +964,7 @@ $("#cls").addEventListener("click",e=>{
   if(b.dataset.ic){spendAttr(b.dataset.ic);return}
   if(b.id==="impgo"){
     if(d.imp<1)return;impPick=!impPick;
-    msg(impPick?"Próximo teste: +1 passo no primeiro dado (gasta 1 espaço ao rolar).":"");renderCls();return;
+    msg(impPick?"Próximo teste: +1d4 extra (gasta 1 espaço ao rolar).":"");renderCls();return;
   }
   if(b.id==="impact"){
     if(d.imp<3)return;d.imp=clampN(d.imp)-3;impPick=false;save();renderCls();
@@ -1015,7 +1016,7 @@ function obrSend(p){
 }
 /* mostra o resultado refeito aqui e manda o mesmo resultado (sem animação) para a mesa */
 function refresh(tag){
-  const c=calc(LR.res,LR.pv,LR.rb,LR.bonus),note=LR.base.concat(LR.acts).join(" · ");
+  const c=calc(LR.res,LR.pv,LR.rb,LR.bonus,LR.ex),note=LR.base.concat(LR.acts).join(" · ");
   $("#rres").innerHTML=rowsHtml(c.rows,c.crit,note);showActs();
   if(window.OBRX&&LR.who){
     const who=LR.who,tr=c.rows.filter(r=>r.l==="Valor do teste"||r.l==="Total").pop();
@@ -1230,18 +1231,19 @@ function roll(key){
   if(ae!==ab)rollBuff.push("Ímpeto: "+NM[ak]+" d"+ab+"→d"+ae);
   const pv=key[0]==="s"&&!!d.pavorOn,rb=key[0]==="s"?relActive():null;
   if(rb)list.push([rb.nome||"Relação",rb.f]);
-  /* Executor: Ímpeto gasto antes do teste (+1 passo no primeiro dado) */
+  /* Executor: 1 espaço de Ímpeto gasto antes do teste = +1d4 extra (rola na mesa e soma no valor do teste) */
+  let ex=false;
   if(impPick&&perfil()==="Executor"&&clampN(d.imp)>0){
-    const o=list[0][1],n=stp(o,1);
-    if(n!==o){list[0][1]=n;d.imp=clampN(d.imp)-1;save();rollBuff.push("Ímpeto gasto: "+list[0][0]+" d"+o+"→d"+n)}
-    else msg("O dado já está no máximo: o Ímpeto não foi gasto.","bad");
+    d.imp=clampN(d.imp)-1;save();list.push(["Ímpeto",4]);ex=true;rollBuff.push("Ímpeto gasto: +1d4");
   }
   if(impPick){impPick=false;renderCls()}
   rollTitle=list[0][0];
-  LR={key,pv,rb,title:rollTitle,kinds:list.map((_,i)=>pv&&i===2?"pv":rb&&i===list.length-1?"rel":""),res:null,base:[],acts:[]};
+  LR={key,pv,rb,ex,title:rollTitle,kinds:list.map((_,i)=>kindAt(i,list.length,pv,rb,ex)),res:null,base:[],acts:[]};
   throwDice(list,pv,rb,res=>{LR.res=res.map(r=>r.slice());return summary(res,pv,rb)});
 }
 var rollTitle="";
+/* tipo do dado i de uma lista com n dados: pavor (3º), relação (último, antes do 1d4 extra do Ímpeto) */
+function kindAt(i,n,pv,rb,ex){const ne=(ex===undefined?LR&&LR.ex:ex)?1:0;return pv&&i===2?"pv":rb&&i===n-1-ne?"rel":""}
 function npcOculto(){
   if(!window.__NPCID)return false;
   try{const a=JSON.parse(localStorage.getItem("mesa-npcs")||"[]");const n=a.find(x=>x.id===window.__NPCID);return !!(n&&n.oculto)}catch(e){return false}
@@ -1260,7 +1262,7 @@ function throwOBR(list,pv,rb,render){
     res.forEach(r=>{if(r[3])rollBuff.push("Foco: "+r[0]+" caiu no 2× ("+r[2]+"→"+r[2]*2+")")});
     const o=render(res);
     const who=((d.nome||"")+" "+(d.sob||"")).trim()||X.name||"Jogador";
-    const kinds=list.map((_,i)=>pv&&i===2?"pv":rb&&i===list.length-1?"rel":"");
+    const kinds=list.map((_,i)=>kindAt(i,list.length,pv,rb));
     const tr=o.rows.filter(r=>r.l==="Valor do teste"||r.l==="Total").pop();
     const text=who+" · "+rollTitle+": "+(tr?tr.v:res.map(r=>r[2]).join(", "))+(o.crit?" ("+o.crit.t+")":"");
     const payload={id:String(Date.now()),t:Date.now(),seed,who,color:X.color,title:rollTitle,list:list.map(([n,f])=>[n,f]),kinds,ds:window.DICE?DICE.mine():null,res:res.map(r=>r[2]),dbl:res.map(r=>!!r[3]),foco,...metaOBR(),anim:true,rows:o.rows,crit:o.crit,note:o.note,text};
@@ -1291,7 +1293,7 @@ function throwDice(list,pv,rb,render){
     const rad=Math.min(42,Math.max(24,Math.min(ar.maxX-ar.minX,ar.maxZ-ar.minZ)/9));
     W=new PH.World(ar);bodies=[];
     list.forEach(([n,f],i)=>{
-      let m;const kk=pv&&i===2?"pv":rb&&i===list.length-1?"rel":"";try{m=makeDie(f,kk,rad)}catch(err){console.error("[dados] estilo falhou, usando o padrão:",err);m=makeDie(f,kk,rad,true)}
+      let m;const kk=kindAt(i,list.length,pv,rb);try{m=makeDie(f,kk,rad)}catch(err){console.error("[dados] estilo falhou, usando o padrão:",err);m=makeDie(f,kk,rad,true)}
       const b=new PH.Body(m.userData.hull,m.userData.s);b.f=f;PH.toss(b,ar,rnd,i,list.length);W.bodies.push(b);bodies.push(b);
       const sh=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:shTex,transparent:true,depthWrite:false}));
       sh.rotation.x=-Math.PI/2;m.userData.sh=sh;scene.add(m,sh);meshes.push(m);

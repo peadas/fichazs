@@ -1,3 +1,6 @@
+## Ajuste — Ímpeto do Executor
+- **1 espaço de Ímpeto = +1d4 extra:** ao usar *Usar no próximo teste*, a ficha rola um **d4 extra** ("Ímpeto · d4") que cai na mesa de todos, aparece nos resultados e **soma no Valor do teste** (não entra no crítico nem no dado de pavor). Antes o 1 espaço só subia o passo do primeiro dado. **3 espaços** continuam subindo um atributo em +1 passo até o fim da cena.
+
 # Ficha Ordem Paranormal — extensão para Owlbear Rodeo
 
 ## v2.16.4 — Pontos de armadura e sons de ferro na fechadura
